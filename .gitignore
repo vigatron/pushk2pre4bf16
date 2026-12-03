@@ -1,0 +1,21 @@
+# Build directory
+build/
+
+# Test results directory
+results/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+Makefile
+cmake_install.cmake
+install_manifest.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Submodule git dirs (keep as submodules, not nested repos)
+src/submodules/*/.git

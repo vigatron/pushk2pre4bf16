@@ -13,7 +13,7 @@
 //   -outfile_bf16_s8 <file>     sign byte array (uint8_t per value)
 //   -outfile_bf16_e8 <file>     exponent byte array (uint8_t per value)
 //   -outfile_bf16_m8 <file>     mantissa byte array (uint8_t per value)
-//   -outfile_bf16_sm8 <file>    sign + mantissa byte array (sign in bit 7, mantissa in bits 6-0)
+//   -outfile_bf16_sm8 <file>    sign + mantissa byte array (sign bit 7, mantissa bits 6-0)
 //
 // If no -outfile_* option is given, print BF16 count, file size and ShowUsage.
 //
@@ -22,100 +22,78 @@
 //   bits 14-7: exponent (8 bits)
 //   bits 6-0 : mantissa (7 bits)
 //
-// Note: vhlibplatform / vhlibargs / vhlibfsys submodules are expected in
-// src/submodules/. This stub uses the C++ standard library until the
-// submodule APIs are integrated.
+// Libraries used:
+//   vhlibplatform  — verr / verrmsg, VHBits
+//   vhlibargs      — VHCmdLineParser
+//   vhlibfsys      — VHFSYS (ReadVectorFromFile, WriteVectorToFile, CreateNestedDir)
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include <cstddef>
 #include <cstring>
-#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
 
+// vhlibplatform
+#include <vhplatform.hpp>
+
+// vhlibargs
+#include <argsparser.hpp>
+
+// vhlibfsys
+#include <vhfsys.hpp>
+
+using namespace VHArgsParser;
+
 // ---------------------------------------------------------------------------
-// Placeholder error helpers (to be replaced by vhlibplatform verr / verrmsg)
+// Application info
 // ---------------------------------------------------------------------------
-[[noreturn]] static void verr(int eval, const char* msg) {
-    std::cerr << "error: " << msg << std::endl;
-    std::exit(eval);
+static constexpr const char* APP_NAME = "pushk2pre4bf16";
+static constexpr const char* APP_DESC =
+    "Split BF16 (uint16_t) array into sign / exponent / mantissa arrays";
+static constexpr int APP_VERSION_MAJOR = 0;
+static constexpr int APP_VERSION_MINOR = 1;
+static constexpr int APP_VERSION_PATCH = 0;
+
+// ---------------------------------------------------------------------------
+// CLI key descriptors
+// ---------------------------------------------------------------------------
+static std::vector<VHArgTypeBase> build_keys() {
+    std::vector<VHArgTypeBase> keys;
+
+    // Options (bool flags, no following parameter)
+    keys.emplace_back(VHCLIArgOpt("-v", false, "print version"));
+    keys.emplace_back(VHCLIArgOpt("--version", false, "print version"));
+    keys.emplace_back(VHCLIArgOpt("-h", false, "print this help"));
+    keys.emplace_back(VHCLIArgOpt("--help", false, "print this help"));
+
+    // Filename parameters (each takes the next argument as its value)
+    keys.emplace_back(VHCLIArgFile("-infile", "", "input BF16 file (raw uint16_t, little-endian)"));
+    keys.emplace_back(VHCLIArgFile("-outfile_bf16_s1", "", "sign bit array (1 bit per value, MSB-first)"));
+    keys.emplace_back(VHCLIArgFile("-outfile_bf16_s8", "", "sign byte array (uint8_t per value)"));
+    keys.emplace_back(VHCLIArgFile("-outfile_bf16_e8", "", "exponent byte array (uint8_t per value)"));
+    keys.emplace_back(VHCLIArgFile("-outfile_bf16_m8", "", "mantissa byte array (uint8_t per value)"));
+    keys.emplace_back(VHCLIArgFile("-outfile_bf16_sm8", "", "sign + mantissa byte array (sign bit 7, mantissa bits 6-0)"));
+
+    return keys;
 }
 
-static void verrmsg(const char* fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    std::cerr << "error: ";
-    vfprintf(stderr, fmt, ap);
-    std::cerr << std::endl;
-    va_end(ap);
+static void show_version() {
+    std::cout << APP_NAME << " version "
+              << APP_VERSION_MAJOR << "."
+              << APP_VERSION_MINOR << "."
+              << APP_VERSION_PATCH << std::endl;
 }
 
-// ---------------------------------------------------------------------------
-// CLI parsing (stub — to be replaced by vhlibargs)
-// ---------------------------------------------------------------------------
-struct Options {
-    bool help = false;
-    bool version = false;
-    std::string infile;
-    std::string out_s1;
-    std::string out_s8;
-    std::string out_e8;
-    std::string out_m8;
-    std::string out_sm8;
-};
-
-static void show_usage(const char* prog) {
-    std::cout << "Usage: " << prog << " [options]\n"
-              << "Options:\n"
-              << "  -v, --version               print version\n"
-              << "  -h, --help                  print this help\n"
-              << "  -infile <file>              input BF16 file (raw uint16_t, little-endian)\n"
-              << "  -outfile_bf16_s1 <file>     sign bit array (1 bit per value, MSB-first)\n"
-              << "  -outfile_bf16_s8 <file>     sign byte array (uint8_t per value)\n"
-              << "  -outfile_bf16_e8 <file>     exponent byte array (uint8_t per value)\n"
-              << "  -outfile_bf16_m8 <file>     mantissa byte array (uint8_t per value)\n"
-              << "  -outfile_bf16_sm8 <file>    sign + mantissa byte array (sign bit 7, mantissa bits 6-0)\n";
-}
-
-static Options parse_args(int argc, char** argv) {
-    Options opt;
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if (arg == "-v" || arg == "--version") {
-            opt.version = true;
-        } else if (arg == "-h" || arg == "--help") {
-            opt.help = true;
-        } else if (arg == "-infile") {
-            if (i + 1 < argc) opt.infile = argv[++i];
-            else verr(2, "missing argument for -infile");
-        } else if (arg == "-outfile_bf16_s1") {
-            if (i + 1 < argc) opt.out_s1 = argv[++i];
-            else verr(2, "missing argument for -outfile_bf16_s1");
-        } else if (arg == "-outfile_bf16_s8") {
-            if (i + 1 < argc) opt.out_s8 = argv[++i];
-            else verr(2, "missing argument for -outfile_bf16_s8");
-        } else if (arg == "-outfile_bf16_e8") {
-            if (i + 1 < argc) opt.out_e8 = argv[++i];
-            else verr(2, "missing argument for -outfile_bf16_e8");
-        } else if (arg == "-outfile_bf16_m8") {
-            if (i + 1 < argc) opt.out_m8 = argv[++i];
-            else verr(2, "missing argument for -outfile_bf16_m8");
-        } else if (arg == "-outfile_bf16_sm8") {
-            if (i + 1 < argc) opt.out_sm8 = argv[++i];
-            else verr(2, "missing argument for -outfile_bf16_sm8");
-        } else {
-            verrmsg("unknown option: %s", arg.c_str());
-            show_usage(argv[0]);
-            std::exit(2);
-        }
-    }
-    return opt;
+static void show_usage(const std::vector<VHArgTypeBase>& keys) {
+    VHCmdLineParser parser;
+    parser.setAppName(APP_NAME);
+    parser.setAppDesc(APP_DESC);
+    parser.ShowUsage(keys);
 }
 
 // ---------------------------------------------------------------------------
-// BF16 field extraction
+// BF16 field extraction (little-endian uint16_t)
 // ---------------------------------------------------------------------------
 static inline uint8_t bf16_sign(uint16_t v) {
     return static_cast<uint8_t>((v >> 15) & 0x1u);
@@ -134,121 +112,148 @@ static inline uint8_t bf16_sign_mantissa(uint16_t v) {
 }
 
 // ---------------------------------------------------------------------------
-// File helpers
+// Main
 // ---------------------------------------------------------------------------
-static std::vector<uint16_t> read_bf16_file(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        verrmsg("cannot open input file: %s", path.c_str());
-        std::exit(2);
-    }
-
-    // Determine file size
-    in.seekg(0, std::ios::end);
-    std::streamsize size = in.tellg();
-    in.seekg(0, std::ios::beg);
-
-    if (size % sizeof(uint16_t) != 0) {
-        verrmsg("input file size is not a multiple of uint16_t: %s", path.c_str());
-        std::exit(2);
-    }
-
-    std::vector<uint16_t> data(size / sizeof(uint16_t));
-    if (!data.empty()) {
-        in.read(reinterpret_cast<char*>(data.data()), size);
-    }
-    return data;
-}
-
-static void write_bytes(const std::string& path, const uint8_t* data, std::size_t count) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        verrmsg("cannot open output file: %s", path.c_str());
-        std::exit(2);
-    }
-    out.write(reinterpret_cast<const char*>(data), count);
-}
-
-static void write_bits_msb(const std::string& path, const std::vector<uint8_t>& bits) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        verrmsg("cannot open output file: %s", path.c_str());
-        std::exit(2);
-    }
-
-    std::size_t n = bits.size();
-    std::size_t nbytes = (n + 7) / 8;
-    std::vector<uint8_t> buf(nbytes, 0);
-
-    for (std::size_t i = 0; i < n; ++i) {
-        if (bits[i]) {
-            buf[i / 8] |= static_cast<uint8_t>(0x80u >> (i % 8)); // MSB-first
-        }
-    }
-    out.write(reinterpret_cast<const char*>(buf.data()), nbytes);
-}
-
 int main(int argc, char** argv) {
-    Options opt = parse_args(argc, argv);
+    auto keys = build_keys();
 
-    if (opt.version) {
-        std::cout << "pushk2pre4bf16 version 0.1.0" << std::endl;
+    VHCmdLineParser parser;
+    parser.setAppName(APP_NAME);
+    parser.setAppDesc(APP_DESC);
+
+    verr parse_rc = parser.ParseCommandLine(keys, argc, argv);
+    if (parse_rc != vok) {
+        // ParseCommandLine already printed ShowUsage when argc < 2.
+        return static_cast<int>(parse_rc);
+    }
+
+    // No arguments at all: parser already printed ShowUsage (argc < 2).
+    if (argc < 2) {
+        show_version();
         return 0;
     }
 
-    if (opt.help) {
-        show_usage(argv[0]);
+    // Version / help
+    if (parser.GetOpt("-v") || parser.GetOpt("--version")) {
+        show_version();
+        return 0;
+    }
+    if (parser.GetOpt("-h") || parser.GetOpt("--help")) {
+        show_usage(keys);
         return 0;
     }
 
-    if (opt.infile.empty()) {
-        verr(2, "-infile is required");
+    // Input file (required)
+    std::string infile = parser.GetFileName("-infile");
+    if (infile.empty()) {
+        verrmsg(1, "error: -infile is required");
+        show_usage(keys);
+        return 1;
     }
 
-    auto data = read_bf16_file(opt.infile);
-    std::size_t count = data.size();
-
-    bool any_out = !opt.out_s1.empty() || !opt.out_s8.empty() ||
-                   !opt.out_e8.empty() || !opt.out_m8.empty() ||
-                   !opt.out_sm8.empty();
-
-    if (!any_out) {
-        std::cout << "BF16 count: " << count << std::endl;
-        std::cout << "File size: " << count * sizeof(uint16_t) << " bytes" << std::endl;
-        show_usage(argv[0]);
-        return 0;
+    // Read raw bytes from input file
+    std::vector<uint8_t> raw = VHFSYS::ReadVectorFromFile(infile);
+    if (raw.empty()) {
+        verrmsg(1, "error: cannot read input file or file is empty: " + infile);
+        return 1;
     }
+
+    if (raw.size() % sizeof(uint16_t) != 0) {
+        verrmsg(1, "error: input file size is not a multiple of uint16_t: " + infile);
+        return 1;
+    }
+
+    // Interpret as little-endian uint16_t array
+    std::size_t count = raw.size() / sizeof(uint16_t);
+    const uint16_t* data = reinterpret_cast<const uint16_t*>(raw.data());
 
     // Prepare output arrays
     std::vector<uint8_t> s8(count);
     std::vector<uint8_t> e8(count);
     std::vector<uint8_t> m8(count);
     std::vector<uint8_t> sm8(count);
-    std::vector<uint8_t> s1_bits(count);
+    std::vector<uint8_t> s1_bits(count); // 0/1 per value, will be packed MSB-first
 
     for (std::size_t i = 0; i < count; ++i) {
         uint16_t v = data[i];
-        s8[i] = bf16_sign(v);
-        e8[i] = bf16_exponent(v);
-        m8[i] = bf16_mantissa(v);
+        s8[i]  = bf16_sign(v);
+        e8[i]  = bf16_exponent(v);
+        m8[i]  = bf16_mantissa(v);
         sm8[i] = bf16_sign_mantissa(v);
         s1_bits[i] = s8[i];
     }
 
-    if (!opt.out_s1.empty()) {
-        write_bits_msb(opt.out_s1, s1_bits);
+    // Which outputs are requested?
+    bool out_s1  = !parser.GetFileName("-outfile_bf16_s1").empty();
+    bool out_s8  = !parser.GetFileName("-outfile_bf16_s8").empty();
+    bool out_e8  = !parser.GetFileName("-outfile_bf16_e8").empty();
+    bool out_m8  = !parser.GetFileName("-outfile_bf16_m8").empty();
+    bool out_sm8 = !parser.GetFileName("-outfile_bf16_sm8").empty();
+
+    // No output files: show count, file size and usage
+    if (!out_s1 && !out_s8 && !out_e8 && !out_m8 && !out_sm8) {
+        std::cout << "BF16 count: " << count << std::endl;
+        std::cout << "File size: " << raw.size() << " bytes" << std::endl;
+        show_usage(keys);
+        return 0;
     }
-    if (!opt.out_s8.empty()) {
-        write_bytes(opt.out_s8, s8.data(), count);
+
+    // Ensure results directory exists when output paths are under it.
+    // (The test script places outputs under results/; we create parent dirs as needed.)
+    // WriteVectorToFile already creates parent directories.
+
+    // Pack bits MSB-first for bf16_s1
+    if (out_s1) {
+        std::string out_s1_path = parser.GetFileName("-outfile_bf16_s1");
+        std::size_t nbytes = (count + 7) / 8;
+        std::vector<uint8_t> buf(nbytes, 0);
+
+        for (std::size_t i = 0; i < count; ++i) {
+            if (s1_bits[i]) {
+                buf[i / 8] |= static_cast<uint8_t>(0x80u >> (i % 8)); // MSB-first
+            }
+        }
+        verr wrc = VHFSYS::WriteVectorToFile(out_s1_path, buf);
+        if (wrc != vok) {
+            verrmsg(static_cast<int>(wrc), "error: cannot write " + out_s1_path);
+            return 1;
+        }
     }
-    if (!opt.out_e8.empty()) {
-        write_bytes(opt.out_e8, e8.data(), count);
+
+    if (out_s8) {
+        std::string out_s8_path = parser.GetFileName("-outfile_bf16_s8");
+        verr wrc = VHFSYS::WriteVectorToFile(out_s8_path, s8);
+        if (wrc != vok) {
+            verrmsg(static_cast<int>(wrc), "error: cannot write " + out_s8_path);
+            return 1;
+        }
     }
-    if (!opt.out_m8.empty()) {
-        write_bytes(opt.out_m8, m8.data(), count);
+
+    if (out_e8) {
+        std::string out_e8_path = parser.GetFileName("-outfile_bf16_e8");
+        verr wrc = VHFSYS::WriteVectorToFile(out_e8_path, e8);
+        if (wrc != vok) {
+            verrmsg(static_cast<int>(wrc), "error: cannot write " + out_e8_path);
+            return 1;
+        }
     }
-    if (!opt.out_sm8.empty()) {
-        write_bytes(opt.out_sm8, sm8.data(), count);
+
+    if (out_m8) {
+        std::string out_m8_path = parser.GetFileName("-outfile_bf16_m8");
+        verr wrc = VHFSYS::WriteVectorToFile(out_m8_path, m8);
+        if (wrc != vok) {
+            verrmsg(static_cast<int>(wrc), "error: cannot write " + out_m8_path);
+            return 1;
+        }
+    }
+
+    if (out_sm8) {
+        std::string out_sm8_path = parser.GetFileName("-outfile_bf16_sm8");
+        verr wrc = VHFSYS::WriteVectorToFile(out_sm8_path, sm8);
+        if (wrc != vok) {
+            verrmsg(static_cast<int>(wrc), "error: cannot write " + out_sm8_path);
+            return 1;
+        }
     }
 
     return 0;

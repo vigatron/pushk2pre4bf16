@@ -39,9 +39,9 @@ endif()
 add_executable(pushk2pre4bf16 src/main.cpp)
 
 target_link_libraries(pushk2pre4bf16 PRIVATE
-    vhlibplatform
-    vhlibargs
-    vhlibfsys
+    vhlib_platform
+    vhlib_args
+    vhlib_fsys
 )
 
 target_include_directories(pushk2pre4bf16 PRIVATE

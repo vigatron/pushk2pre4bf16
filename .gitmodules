@@ -1,0 +1,9 @@
+[submodule "src/submodules/vhlibplatform"]
+	path = src/submodules/vhlibplatform
+	url = https://github.com/vigatron/vhlibplatform
+[submodule "src/submodules/vhlibargs"]
+	path = src/submodules/vhlibargs
+	url = https://github.com/vigatron/vhlibargs
+[submodule "src/submodules/vhlibfsys"]
+	path = src/submodules/vhlibfsys
+	url = https://github.com/vigatron/vhlibfsys
