@@ -140,7 +140,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-**Test data:** The `data/` directory contains raw BF16 weight vectors extracted from Qwen model GGUF files (Qwen3.5-0.8B, Qwen3.5-2B, Qwen3.5-4B, Qwen3.5-9B). These model weights are distributed under the **Apache License 2.0** and are used in this project for testing purposes.
+**Test data:** The `data/` directory contains raw BF16 weight vectors extracted from Qwen model GGUF files (Qwen3.5-0.8B, Qwen3.5-2B, Qwen3.5-4B, Qwen3.5-9B). These model weights are distributed under the **Apache License 2.0** and are used in this project for testing purposes. The license text is in [`data/LICENSE`](data/LICENSE); attribution, scope and checksums are in [`data/NOTICE`](data/NOTICE). Apache 2.0 applies to the test data only — the source code of this tool is MIT-licensed.
 
 ---
 
